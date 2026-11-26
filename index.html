@@ -6200,14 +6200,17 @@
                 const isLow = item.stok <= item.minStok;
                 const badgeClass = isLow ? 'bg-rose-100 text-rose-800 border-rose-200' : 'bg-emerald-100 text-emerald-800 border-emerald-200';
                 const statusText = isLow ? 'Perlu Restock!' : 'Aman';
+                const isDecimalAllowed = isDecimalUnit(item.satuan);
+                const stepVal = isDecimalAllowed ? "0.1" : "1";
+                const placeholderVal = isDecimalAllowed ? "Contoh: 1.5" : "Contoh: 2";
 
                 grid.innerHTML += `
-                    <div class="bg-white p-5 rounded-2xl border ${isLow ? 'border-rose-300 ring-2 ring-rose-100' : 'border-slate-200/80'} shadow-sm flex flex-col justify-between transition-all hover:shadow-md">
+                    <div id="stock-card-${idx}" class="bg-white p-5 rounded-2xl border ${isLow ? 'border-rose-300 ring-2 ring-rose-100' : 'border-slate-200/80'} shadow-sm flex flex-col justify-between transition-all hover:shadow-md">
                         <div>
                             <div class="flex items-center justify-between mb-2">
                                 <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">${item.kategori} • ${item.kode}</span>
                                 <div class="flex items-center gap-1.5">
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}">${statusText}</span>
+                                    <span id="stock-badge-${idx}" class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}">${statusText}</span>
                                     <button onclick="confirmDeleteItem(${idx})" title="Hapus Item Persediaan Ini" class="w-6 h-6 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition cursor-pointer">
                                         <i class="fa-solid fa-trash-can text-xs"></i>
                                     </button>
@@ -6216,14 +6219,66 @@
                             <h4 class="font-display font-bold text-slate-900 text-base leading-snug">${item.nama}</h4>
                             <p class="text-[11px] text-slate-400 mt-0.5">Batas Minimum: <span class="font-semibold text-slate-600">${item.minStok} ${item.satuan}</span></p>
                         </div>
-                        <div class="mt-4 pt-3 border-t border-slate-100 flex items-end justify-between">
-                            <div>
+                        
+                        <div class="mt-4 pt-3 border-t border-slate-100 space-y-3">
+                            <div class="flex items-baseline justify-between">
                                 <p class="text-[11px] text-slate-400">Jumlah Stok Saat Ini</p>
-                                <p class="font-display text-2xl font-extrabold ${isLow ? 'text-rose-600' : 'text-slate-900'}">${item.stok} <span class="text-xs font-medium text-slate-500">${item.satuan}</span></p>
+                                <p class="font-display text-2xl font-extrabold ${isLow ? 'text-rose-600' : 'text-slate-900'}">
+                                    <span id="stock-value-${idx}">${formatStockNumber(item.stok, item.satuan)}</span>
+                                    <span class="text-xs font-medium text-slate-500">${item.satuan}</span>
+                                </p>
                             </div>
-                            <div class="flex items-center gap-1.5">
-                                <button onclick="adjustStock(${idx}, -5)" title="Kurangi 5 stok" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-xs transition cursor-pointer border border-slate-200">-5</button>
-                                <button onclick="adjustStock(${idx}, 10)" title="Tambah 10 stok" class="w-9 h-9 rounded-xl bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-950 font-bold text-xs transition cursor-pointer border border-amber-200">+10</button>
+
+                            <!-- Input Jumlah Perubahan Bebas (Cara Utama) -->
+                            <div class="space-y-1">
+                                <div class="flex items-center gap-1.5">
+                                    <div class="relative flex-1 min-w-0">
+                                        <input 
+                                            type="text" 
+                                            inputmode="decimal" 
+                                            id="stock-input-${idx}" 
+                                            placeholder="${placeholderVal}" 
+                                            aria-label="Jumlah perubahan stok ${item.nama}" 
+                                            onkeydown="handleStockInputKey(event, ${idx})"
+                                            oninput="clearStockInputError(${idx})"
+                                            class="w-full h-10 px-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 text-slate-900 font-medium placeholder:text-slate-300 transition"
+                                        >
+                                    </div>
+                                    <button 
+                                        type="button" 
+                                        onclick="applyCustomStockChange(${idx}, -1)" 
+                                        title="Kurangi stok ${item.nama} sebesar jumlah yang diketik" 
+                                        aria-label="Kurangi stok ${item.nama}" 
+                                        class="h-10 min-w-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-extrabold text-base transition cursor-pointer border border-slate-200 flex items-center justify-center shrink-0 shadow-2xs"
+                                    >−</button>
+                                    <button 
+                                        type="button" 
+                                        onclick="applyCustomStockChange(${idx}, 1)" 
+                                        title="Tambah stok ${item.nama} sebesar jumlah yang diketik (atau tekan Enter)" 
+                                        aria-label="Tambah stok ${item.nama}" 
+                                        class="h-10 min-w-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-amber-950 font-extrabold text-base transition cursor-pointer flex items-center justify-center shrink-0 shadow-xs"
+                                    >+</button>
+                                </div>
+                                <p id="stock-error-${idx}" class="text-[11px] text-rose-600 font-medium hidden leading-tight"></p>
+                            </div>
+
+                            <!-- Pintasan Cepat Cepat (-5 / +10) -->
+                            <div class="flex items-center justify-between pt-1 text-[11px] text-slate-400">
+                                <span>Pintasan Cepat:</span>
+                                <div class="flex items-center gap-1.5">
+                                    <button 
+                                        type="button" 
+                                        onclick="adjustStockQuick(${idx}, -5)" 
+                                        title="Kurangi 5 ${item.satuan}" 
+                                        class="h-7 min-w-[36px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 active:scale-95 text-slate-600 font-bold text-[10px] transition cursor-pointer border border-slate-200"
+                                    >-5</button>
+                                    <button 
+                                        type="button" 
+                                        onclick="adjustStockQuick(${idx}, 10)" 
+                                        title="Tambah 10 ${item.satuan}" 
+                                        class="h-7 min-w-[36px] px-2 rounded-lg bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-800 font-bold text-[10px] transition cursor-pointer border border-amber-200"
+                                    >+10</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -6234,29 +6289,174 @@
             renderStockHistoryList();
         }
 
-        // Penyesuaian stok dengan batasan tidak boleh negatif, riwayat perubahan, dan undo
-        function adjustStock(index, delta) {
+        // Helper pengecekan satuan desimal vs bulat
+        function isDecimalUnit(satuan) {
+            const s = (satuan || '').toLowerCase().trim();
+            return s === 'kg' || s === 'liter' || s === 'l';
+        }
+
+        // Helper format angka stok rapi tanpa floating point bug
+        function formatStockNumber(val, satuan) {
+            const num = parseFloat(val) || 0;
+            if (isDecimalUnit(satuan)) {
+                return (Math.round(num * 100) / 100).toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            }
+            return Math.round(num).toString();
+        }
+
+        // Pembersihan pesan error kecil di bawah input
+        function clearStockInputError(idx) {
+            const errEl = document.getElementById(`stock-error-${idx}`);
+            const inputEl = document.getElementById(`stock-input-${idx}`);
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.classList.add('hidden');
+            }
+            if (inputEl) {
+                inputEl.classList.remove('border-rose-400', 'bg-rose-50/50');
+            }
+        }
+
+        function showStockInputError(idx, msg) {
+            const errEl = document.getElementById(`stock-error-${idx}`);
+            const inputEl = document.getElementById(`stock-input-${idx}`);
+            if (errEl) {
+                errEl.textContent = msg;
+                errEl.classList.remove('hidden');
+            }
+            if (inputEl) {
+                inputEl.classList.add('border-rose-400', 'bg-rose-50/50');
+                inputEl.focus();
+            }
+        }
+
+        // Handle Enter key pada input perubahan stok (default: aksi Tambah +)
+        function handleStockInputKey(e, idx) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                applyCustomStockChange(idx, 1);
+            }
+        }
+
+        // Memproses perubahan jumlah bebas dari input angka
+        function applyCustomStockChange(index, direction) {
+            const item = inventoryData[index];
+            if (!item) return;
+
+            const inputEl = document.getElementById(`stock-input-${index}`);
+            if (!inputEl) return;
+
+            const rawVal = inputEl.value.trim();
+
+            // 1. Validasi: Tolak kosong
+            if (!rawVal) {
+                showStockInputError(index, "Masukkan jumlah perubahan.");
+                return;
+            }
+
+            // Normalisasi koma menjadi titik
+            const normalized = rawVal.replace(',', '.');
+
+            // 2. Validasi: Cek regex angka murni (hanya digit dan maksimal 1 desimal point, tanpa tanda negatif/huruf)
+            if (!/^[0-9]+(\.[0-9]+)?$/.test(normalized)) {
+                showStockInputError(index, "Masukkan angka positif yang valid.");
+                return;
+            }
+
+            const parsedVal = parseFloat(normalized);
+
+            // 3. Validasi: Tolak nol, negatif, atau NaN
+            if (isNaN(parsedVal) || parsedVal <= 0) {
+                showStockInputError(index, "Jumlah harus lebih besar dari 0.");
+                return;
+            }
+
+            // 4. Validasi Satuan Pcs/Lembar (Wajib bulat) vs Kg/Liter (Maks 2 desimal)
+            const allowDecimal = isDecimalUnit(item.satuan);
+            if (!allowDecimal) {
+                if (normalized.includes('.') && parseFloat(normalized) !== Math.floor(parsedVal)) {
+                    showStockInputError(index, `Satuan ${item.satuan} hanya boleh bilangan bulat (tanpa desimal).`);
+                    return;
+                }
+            } else {
+                // Maksimal 2 angka di belakang koma
+                if (normalized.includes('.')) {
+                    const decPart = normalized.split('.')[1];
+                    if (decPart && decPart.length > 2) {
+                        showStockInputError(index, "Maksimal 2 angka di belakang koma.");
+                        return;
+                    }
+                }
+            }
+
+            // 5. Validasi: Stok tidak boleh negatif bila dikurangi
+            const prevVal = item.stok;
+            const deltaAmount = allowDecimal ? (Math.round(parsedVal * 100) / 100) : Math.round(parsedVal);
+            const delta = direction * deltaAmount;
+
+            if (direction < 0 && (prevVal + delta < 0)) {
+                const currentFormatted = formatStockNumber(prevVal, item.satuan);
+                showStockInputError(index, `Stok tidak cukup (tersisa ${currentFormatted} ${item.satuan}).`);
+                return;
+            }
+
+            // Jalankan penyesuaian stok
+            executeStockAdjustment(index, delta, allowDecimal);
+
+            // Kosongkan input dan kembalikan fokus
+            const currentInput = document.getElementById(`stock-input-${index}`);
+            if (currentInput) {
+                currentInput.value = '';
+                currentInput.focus();
+            }
+        }
+
+        // Pintasan cepat tombol -5 dan +10
+        function adjustStockQuick(index, delta) {
             const item = inventoryData[index];
             if (!item) return;
 
             const prevVal = item.stok;
+            const allowDecimal = isDecimalUnit(item.satuan);
 
-            // Jika pengurangan -5 membuat stok < 0, tahan di 0 dan beri peringatan
-            if (prevVal + delta < 0) {
-                if (prevVal === 0) {
-                    showToast(`Stok ${item.nama} sudah 0 ${item.satuan}, tidak dapat dikurangi lagi!`, "warning");
-                    return;
-                }
-                // Tahan di 0
-                item.stok = 0;
-                showToast(`Peringatan: Stok ${item.nama} tidak boleh negatif. Nilai ditahan pada 0 ${item.satuan}.`, "warning");
-            } else {
-                item.stok = Math.max(0, parseFloat((prevVal + delta).toFixed(1)));
+            if (delta < 0 && (prevVal + delta < 0)) {
+                const currentFormatted = formatStockNumber(prevVal, item.satuan);
+                showStockInputError(index, `Stok tidak cukup (tersisa ${currentFormatted} ${item.satuan}).`);
+                return;
             }
 
-            const newVal = item.stok;
+            executeStockAdjustment(index, delta, allowDecimal);
+        }
+
+        // Kompatibilitas untuk fungsi adjustStock lama jika dipanggil dari luar
+        function adjustStock(index, delta) {
+            adjustStockQuick(index, delta);
+        }
+
+        // Eksekusi perubahan stok utama dengan pembulatan matematis, undo stack, dan sinkronisasi
+        function executeStockAdjustment(index, delta, allowDecimal) {
+            const item = inventoryData[index];
+            if (!item) return;
+
+            const prevVal = item.stok;
+            let rawNewVal = prevVal + delta;
+
+            // Hindari floating-point bug JavaScript
+            let newVal;
+            if (allowDecimal) {
+                newVal = Math.max(0, Math.round(rawNewVal * 100) / 100);
+            } else {
+                newVal = Math.max(0, Math.round(rawNewVal));
+            }
+
+            item.stok = newVal;
+
             const now = new Date();
             const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+            const deltaFormatted = allowDecimal 
+                ? (Math.round(delta * 100) / 100) 
+                : Math.round(delta);
 
             // Simpan perubahan ke undo stack
             const changeRecord = {
@@ -6267,7 +6467,7 @@
                 satuan: item.satuan,
                 prevVal: prevVal,
                 newVal: newVal,
-                delta: delta,
+                delta: deltaFormatted,
                 time: timeStr,
                 timestamp: Date.now()
             };
@@ -6296,16 +6496,23 @@
             const oldToast = document.getElementById(toastId);
             if (oldToast) oldToast.remove();
 
-            const deltaText = record.delta > 0 ? `+${record.delta}` : `${record.delta}`;
+            const isDecimal = isDecimalUnit(record.satuan);
+            const deltaFormatted = isDecimal 
+                ? (record.delta > 0 ? `+${(Math.round(record.delta * 100) / 100).toLocaleString('id-ID')}` : (Math.round(record.delta * 100) / 100).toLocaleString('id-ID'))
+                : (record.delta > 0 ? `+${Math.round(record.delta)}` : `${Math.round(record.delta)}`);
+
+            const prevFormatted = formatStockNumber(record.prevVal, record.satuan);
+            const newFormatted = formatStockNumber(record.newVal, record.satuan);
+
             const toast = document.createElement('div');
             toast.id = toastId;
             toast.className = "pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border shadow-xl text-xs font-medium bg-slate-900 text-white border-slate-700 transition-all duration-300 transform translate-y-0";
             toast.innerHTML = `
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="w-6 h-6 rounded-lg ${record.delta > 0 ? 'bg-amber-400 text-amber-950' : 'bg-sky-400 text-sky-950'} flex items-center justify-center font-bold text-[10px] shrink-0 font-mono">
-                        ${deltaText}
+                    <span class="w-8 h-8 rounded-lg ${record.delta > 0 ? 'bg-amber-400 text-amber-950' : 'bg-sky-400 text-sky-950'} flex items-center justify-center font-bold text-[11px] shrink-0 font-mono">
+                        ${deltaFormatted}
                     </span>
-                    <span class="truncate">Stok <strong>${record.nama}</strong>: ${record.prevVal} &rarr; <strong>${record.newVal} ${record.satuan}</strong></span>
+                    <span class="truncate">Stok <strong>${record.nama}</strong>: ${prevFormatted} &rarr; <strong>${newFormatted} ${record.satuan}</strong></span>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                     <button onclick="undoLastStockChange()" class="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm">
@@ -6370,7 +6577,7 @@
             if (toast) toast.remove();
 
             renderInventoryCards();
-            showToast(`Perubahan dibatalkan: Stok ${lastChange.nama} kembali ke ${lastChange.prevVal} ${lastChange.satuan}!`, "success");
+            showToast(`Perubahan dibatalkan: Stok ${lastChange.nama} kembali ke ${formatStockNumber(lastChange.prevVal, lastChange.satuan)} ${lastChange.satuan}!`, "success");
         }
 
         // Tombol Undo Global di Header Halaman Stok
@@ -6431,14 +6638,25 @@
             stockHistoryLog.forEach(log => {
                 const isUndo = log.type === 'undo';
                 const tagColor = isUndo ? 'bg-purple-100 text-purple-800' : (log.delta > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-sky-100 text-sky-800');
-                const tagText = isUndo ? 'Undo' : (log.delta > 0 ? `+${log.delta}` : `${log.delta}`);
+                
+                let tagText = 'Undo';
+                if (!isUndo) {
+                    const isDecimal = isDecimalUnit(log.satuan);
+                    const formattedDelta = isDecimal 
+                        ? (log.delta > 0 ? `+${(Math.round(log.delta * 100) / 100).toLocaleString('id-ID')}` : (Math.round(log.delta * 100) / 100).toLocaleString('id-ID'))
+                        : (log.delta > 0 ? `+${Math.round(log.delta)}` : `${Math.round(log.delta)}`);
+                    tagText = formattedDelta;
+                }
+
+                const prevFormatted = formatStockNumber(log.prevVal, log.satuan);
+                const newFormatted = formatStockNumber(log.newVal, log.satuan);
 
                 listContainer.innerHTML += `
                     <div class="py-2.5 flex items-center justify-between">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold ${tagColor}">${tagText}</span>
                             <span class="font-semibold text-slate-800 truncate">${log.nama}</span>
-                            <span class="text-slate-500 font-medium whitespace-nowrap">(${log.prevVal} &rarr; <strong>${log.newVal} ${log.satuan}</strong>)</span>
+                            <span class="text-slate-500 font-medium whitespace-nowrap">(${prevFormatted} &rarr; <strong>${newFormatted} ${log.satuan}</strong>)</span>
                         </div>
                         <span class="text-[11px] text-slate-400 font-mono shrink-0 ml-2">${log.time}</span>
                     </div>

@@ -1145,7 +1145,7 @@
             <div id="printable-invoice" class="p-6 border border-slate-200 rounded-2xl bg-white text-slate-800 font-sans">
                 <div class="flex items-start justify-between border-b pb-4 mb-4">
                     <div>
-                        <h2 class="font-display font-extrabold text-xl text-slate-900 tracking-tight">KEROPOK PISANG BANAHO</h2>
+                        <h2 class="font-display font-extrabold text-xl text-slate-900 tracking-tight">KERIPIK PISANG BANAHO</h2>
                         <p class="text-xs text-slate-500">Oleh-Oleh Khas Magetan - Jawa Timur</p>
                         <p class="text-[11px] text-slate-400 mt-0.5">P-IRT & Sertifikat Halal Terdaftar</p>
                     </div>
@@ -5091,6 +5091,8 @@
             }
 
             // Pastikan setiap transaksi lokal memiliki ID unik & syncStatus
+            const queuedIds = new Set(offlineQueue.map(q => q.id));
+            let salesUpdated = false;
             salesData.forEach((item, idx) => {
                 if (!item.id) {
                     item.id = "TRX-INIT-" + idx + "-" + (item.tanggal ? item.tanggal.replace(/[^0-9]/g, '') : '00');
@@ -5098,7 +5100,16 @@
                 if (!item.syncStatus) {
                     item.syncStatus = item.isOffline ? 'Menunggu' : 'Tersinkron';
                 }
+                // Jika transaksi tercatat Menunggu namun tidak ada di antrean offline aktif, otomatis tandai Tersinkron
+                if ((item.syncStatus === 'Menunggu' || item.isOffline) && !queuedIds.has(item.id)) {
+                    item.isOffline = false;
+                    item.syncStatus = 'Tersinkron';
+                    salesUpdated = true;
+                }
             });
+            if (salesUpdated && localStorage.getItem('banaho_local_sales')) {
+                localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
+            }
 
             // Daftarkan listener koneksi jaringan
             window.addEventListener('online', () => {
@@ -5960,9 +5971,15 @@
                             }
                         </td>
                         <td class="py-3 px-4 text-center">
-                            <button onclick="showInvoiceForSale(${globalIndex})" title="Cetak Surat Jalan / Nota" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 hover:text-amber-800 text-slate-600 text-xs transition cursor-pointer">
-                                <i class="fa-solid fa-receipt"></i>
-                            </button>
+                            <div class="inline-flex items-center justify-center gap-1.5">
+                                ${item.isOffline || item.syncStatus === 'Menunggu'
+                                    ? `<button onclick="approveSyncSale(${globalIndex})" title="Setujui & Tandai Tersinkron" aria-label="Setujui sinkronisasi transaksi ${item.mitra}" class="p-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-700 hover:text-emerald-900 text-xs transition cursor-pointer border border-emerald-200"><i class="fa-solid fa-check"></i></button>`
+                                    : ''
+                                }
+                                <button onclick="showInvoiceForSale(${globalIndex})" title="Cetak Surat Jalan / Nota" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 hover:text-amber-800 text-slate-600 text-xs transition cursor-pointer">
+                                    <i class="fa-solid fa-receipt"></i>
+                                </button>
+                            </div>
                         </td>
                     </tr>
                 `;
@@ -6845,6 +6862,34 @@
             document.getElementById('hpp-profit-pcs').textContent = `${formatRupiah(profitPcs)} (${marginPct}%)`;
         }
 
+        function approveSyncSale(index) {
+            const item = salesData[index];
+            if (!item) return;
+
+            item.isOffline = false;
+            item.syncStatus = 'Tersinkron';
+
+            if (item.id && offlineQueue.length > 0) {
+                offlineQueue = offlineQueue.filter(q => q.id !== item.id);
+                localStorage.setItem('banaho_offline_queue', JSON.stringify(offlineQueue));
+                updateOfflineQueueUI();
+            }
+
+            const scriptUrl = (sheetConfig.googleAppsScriptUrl || "").trim();
+            if (navigator.onLine && scriptUrl) {
+                fetch(scriptUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(item)
+                }).catch(err => console.warn("Sync background note:", err));
+            }
+
+            localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
+            filterSalesTable();
+            showToast(`Transaksi ${item.mitra} disetujui & berstatus Tersinkron!`, "success");
+        }
+
         function showInvoiceForSale(index) {
             const item = salesData[index];
             if (!item) return;
@@ -7027,7 +7072,7 @@
                 total: jumlah * hargaSatuan,
                 status: statusBayar,
                 isOffline: !isOnline,
-                syncStatus: isOnline ? (sheetConfig.googleAppsScriptUrl?.trim() ? "Tersinkron" : "Menunggu") : "Menunggu"
+                syncStatus: isOnline ? "Tersinkron" : "Menunggu"
             };
 
             // Masukkan ke state lokal untuk langsung tampil di grafik & tabel
@@ -7049,7 +7094,7 @@
                 updateOfflineQueueUI();
                 showToast(`[MODE OFFLINE] Transaksi ${newEntry.mitra} (${formatRupiah(newEntry.total)}) tersimpan aman di perangkat dan masuk antrean sinkronisasi!`, "warning");
             } else {
-                // Online
+                // Online: Langsung berstatus Tersinkron
                 if (sheetConfig.googleAppsScriptUrl?.trim()) {
                     // Kirim ke Google Apps Script
                     fetch(sheetConfig.googleAppsScriptUrl.trim(), {
@@ -7064,15 +7109,13 @@
                         newEntry.syncStatus = "Menunggu";
                         offlineQueue.unshift(queueItem);
                         localStorage.setItem('banaho_offline_queue', JSON.stringify(offlineQueue));
+                        localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
                         updateOfflineQueueUI();
+                        filterSalesTable();
                     });
                     showToast(`Transaksi ${newEntry.mitra} berhasil dicatat dan disinkronkan ke Google Sheets!`, "success");
                 } else {
-                    // Masukkan ke antrean sync sebagai backup
-                    offlineQueue.unshift(queueItem);
-                    localStorage.setItem('banaho_offline_queue', JSON.stringify(offlineQueue));
-                    updateOfflineQueueUI();
-                    showToast(`Transaksi ${newEntry.mitra} (${formatRupiah(newEntry.total)}) berhasil disimpan lokal & masuk antrean sinkronisasi.`, "info");
+                    showToast(`Transaksi ${newEntry.mitra} (${formatRupiah(newEntry.total)}) berhasil dicatat dengan status Tersinkron!`, "success");
                 }
             }
             

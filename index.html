@@ -641,9 +641,14 @@
                             <h3 class="font-display font-bold text-slate-900 text-base">Catatan Penggorengan & Pelacakan Kode Batch</h3>
                             <p class="text-xs text-slate-500">Stempel Kode Produksi dan Best Before di bagian belakang kemasan</p>
                         </div>
-                        <button onclick="openQuickAddModal('produksi')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 self-start sm:self-auto cursor-pointer">
-                            <i class="fa-solid fa-plus"></i> Tambah Batch Produksi
-                        </button>
+                        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                            <button onclick="exportProductionToCSV()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer">
+                                <i class="fa-solid fa-download text-slate-500"></i> Unduh CSV
+                            </button>
+                            <button onclick="openQuickAddModal('produksi')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer">
+                                <i class="fa-solid fa-plus"></i> Tambah Batch Produksi
+                            </button>
+                        </div>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse">
@@ -746,7 +751,7 @@
                         </div>
                         <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700">
                             <p class="font-bold text-sky-400 mb-1 flex items-center gap-1.5"><i class="fa-solid fa-table"></i> 2. Sheet "Produksi"</p>
-                            <code class="text-[11px] text-slate-300 break-all select-all">KodeBatch,Tanggal,PisangMentahKg,HasilKeripikKg,PouchGurih,PouchManis,SisaCurahKg,BestBefore</code>
+                            <code class="text-[11px] text-slate-300 break-all select-all">KodeBatch,Tanggal,PisangMentahSisir,HasilKeripikKg,PouchGurih,PouchManis,SisaCurahKg,BestBefore</code>
                         </div>
                         <div class="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700">
                             <p class="font-bold text-emerald-400 mb-1 flex items-center gap-1.5"><i class="fa-solid fa-table"></i> 3. Sheet "Persediaan"</p>
@@ -1042,8 +1047,11 @@
                         <input type="date" id="prod-tanggal" required class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
                     </div>
                     <div>
-                        <label class="block text-xs font-semibold text-slate-700 mb-1">Pisang Mentah (Kg)</label>
-                        <input type="number" id="prod-mentah" value="80" required class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Pisang Mentah (Sisir)</label>
+                        <div class="relative">
+                            <input type="number" step="0.5" min="0.5" id="prod-mentah" value="80" placeholder="Contoh: 80" required class="w-full px-3 py-2 pr-12 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+                            <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-400 pointer-events-none">Sisir</span>
+                        </div>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 gap-3">
@@ -4880,9 +4888,9 @@
 
         // 2. DATA PRODUKSI STANDAR BANAHO
         const INITIAL_PRODUCTION_DATA = [
-            { kodeBatch: "BNH-18OCT23", tanggal: "2023-10-18", pisangMentahKg: 80, hasilKeripikKg: 26, pouchGurih: 120, pouchManis: 100, sisaCurahKg: 8.4, bestBefore: "2024-04-18" },
-            { kodeBatch: "BNH-02NOV23", tanggal: "2023-11-02", pisangMentahKg: 100, hasilKeripikKg: 32, pouchGurih: 150, pouchManis: 150, sisaCurahKg: 8.0, bestBefore: "2024-05-02" },
-            { kodeBatch: "BNH-15NOV23", tanggal: "2023-11-15", pisangMentahKg: 60, hasilKeripikKg: 19.5, pouchGurih: 80, pouchManis: 70, sisaCurahKg: 7.5, bestBefore: "2024-05-15" }
+            { kodeBatch: "BNH-18OCT23", tanggal: "2023-10-18", pisangMentahSisir: 80, hasilKeripikKg: 26, pouchGurih: 120, pouchManis: 100, sisaCurahKg: 8.4, bestBefore: "2024-04-18" },
+            { kodeBatch: "BNH-02NOV23", tanggal: "2023-11-02", pisangMentahSisir: 100, hasilKeripikKg: 32, pouchGurih: 150, pouchManis: 150, sisaCurahKg: 8.0, bestBefore: "2024-05-02" },
+            { kodeBatch: "BNH-15NOV23", tanggal: "2023-11-15", pisangMentahSisir: 60, hasilKeripikKg: 19.5, pouchGurih: 80, pouchManis: 70, sisaCurahKg: 7.5, bestBefore: "2024-05-15" }
         ];
 
         // 3. DATA PERSEDIAAN & BAHAN BAKU BANAHO
@@ -5612,7 +5620,7 @@
                             productionData = res.data.map(r => ({
                                 kodeBatch: r.KodeBatch || "-",
                                 tanggal: r.Tanggal || "-",
-                                pisangMentahKg: parseFloat(r.PisangMentahKg) || 0,
+                                pisangMentahSisir: parseFloat(r.PisangMentahSisir !== undefined ? r.PisangMentahSisir : r.PisangMentahKg) || 0,
                                 hasilKeripikKg: parseFloat(r.HasilKeripikKg) || 0,
                                 pouchGurih: parseInt(r.PouchGurih) || 0,
                                 pouchManis: parseInt(r.PouchManis) || 0,
@@ -6002,13 +6010,14 @@
             }
 
             productionData.forEach((p, index) => {
-                const rendemen = p.pisangMentahKg > 0 ? Math.round((p.hasilKeripikKg / p.pisangMentahKg) * 100) : 0;
+                const pisangSisir = p.pisangMentahSisir !== undefined ? p.pisangMentahSisir : (p.pisangMentahKg || 0);
+                const rasioKgPerSisir = pisangSisir > 0 ? (Math.round((p.hasilKeripikKg / pisangSisir) * 100) / 100).toFixed(2) : '0.00';
                 tbody.innerHTML += `
                     <tr class="hover:bg-slate-50/80 transition">
                         <td class="py-3.5 px-4 font-mono font-bold text-xs text-amber-800">${p.kodeBatch}</td>
                         <td class="py-3.5 px-4 text-slate-600 whitespace-nowrap">${p.tanggal}</td>
-                        <td class="py-3.5 px-4 font-medium">${p.pisangMentahKg} Kg</td>
-                        <td class="py-3.5 px-4 font-semibold text-slate-900">${p.hasilKeripikKg} Kg <span class="text-[11px] text-emerald-600">(${rendemen}%)</span></td>
+                        <td class="py-3.5 px-4 font-medium">${pisangSisir} Sisir</td>
+                        <td class="py-3.5 px-4 font-semibold text-slate-900">${p.hasilKeripikKg} Kg <span class="text-[11px] text-emerald-600">(${rasioKgPerSisir} Kg/Sisir)</span></td>
                         <td class="py-3.5 px-4 text-xs">
                             <span class="text-emerald-700 font-semibold">${p.pouchGurih} Gurih</span> • 
                             <span class="text-sky-700 font-semibold">${p.pouchManis} Manis</span>
@@ -6087,10 +6096,11 @@
             // PRD-02 (Pouch Manis): multiplier * batch.pouchManis
             // PRD-03 (Curah Kg): multiplier * batch.sisaCurahKg
             // Bahan baku:
-            // BHN-01 (Pisang Kepok mentah): -1 * multiplier * batch.pisangMentahKg
+            // BHN-01 (Pisang Kepok mentah): -1 * multiplier * pisangSisir
             // Kemasan:
             // KMS-01 (Pouch Hijau): -1 * multiplier * batch.pouchGurih
             // KMS-02 (Pouch Biru): -1 * multiplier * batch.pouchManis
+            const pisangSisir = batch.pisangMentahSisir !== undefined ? batch.pisangMentahSisir : (batch.pisangMentahKg || 0);
 
             inventoryData.forEach(item => {
                 if (item.kode === 'PRD-01') {
@@ -6100,7 +6110,7 @@
                 } else if (item.kode === 'PRD-03') {
                     item.stok = Math.max(0, parseFloat((item.stok + (multiplier * (batch.sisaCurahKg || 0))).toFixed(1)));
                 } else if (item.kode === 'BHN-01') {
-                    item.stok = Math.max(0, parseFloat((item.stok - (multiplier * (batch.pisangMentahKg || 0))).toFixed(1)));
+                    item.stok = Math.max(0, parseFloat((item.stok - (multiplier * pisangSisir)).toFixed(1)));
                 } else if (item.kode === 'KMS-01') {
                     item.stok = Math.max(0, item.stok - (multiplier * (batch.pouchGurih || 0)));
                 } else if (item.kode === 'KMS-02') {
@@ -7072,7 +7082,12 @@
 
         function handleAddProduction(e) {
             e.preventDefault();
-            const mentah = parseFloat(document.getElementById('prod-mentah').value) || 0;
+            const mentahRaw = parseFloat(document.getElementById('prod-mentah').value);
+            if (isNaN(mentahRaw) || mentahRaw <= 0 || Math.abs((mentahRaw * 2) - Math.round(mentahRaw * 2)) > 1e-6) {
+                showToast("Jumlah pisang mentah harus berupa bilangan bulat atau kelipatan 0.5 sisir (minimal 0.5 sisir).", "error");
+                return;
+            }
+            const mentah = Math.round(mentahRaw * 2) / 2;
             const matang = parseFloat(document.getElementById('prod-matang').value) || 0;
             const gurih = parseInt(document.getElementById('prod-gurih').value) || 0;
             const manis = parseInt(document.getElementById('prod-manis').value) || 0;
@@ -7087,7 +7102,7 @@
             const newBatch = {
                 kodeBatch: document.getElementById('prod-batch').value.trim(),
                 tanggal: tgl,
-                pisangMentahKg: mentah,
+                pisangMentahSisir: mentah,
                 hasilKeripikKg: matang,
                 pouchGurih: gurih,
                 pouchManis: manis,
@@ -7124,7 +7139,40 @@
         }
 
         // Ekspor CSV
+        function exportProductionToCSV() {
+            const exportRows = productionData.map(p => {
+                const pisangSisir = p.pisangMentahSisir !== undefined ? p.pisangMentahSisir : (p.pisangMentahKg || 0);
+                const rasioKgPerSisir = pisangSisir > 0 ? (Math.round((p.hasilKeripikKg / pisangSisir) * 100) / 100).toFixed(2) : '0.00';
+                return {
+                    "Kode Batch": p.kodeBatch,
+                    "Tgl Penggorengan": p.tanggal,
+                    "Pisang Mentah (Sisir)": pisangSisir,
+                    "Hasil Jadi (Kg)": p.hasilKeripikKg,
+                    "Rasio (Kg/Sisir)": rasioKgPerSisir,
+                    "Kemas Pouch Gurih (80g)": p.pouchGurih,
+                    "Kemas Pouch Manis (80g)": p.pouchManis,
+                    "Alokasi Curah (Kg)": p.sisaCurahKg,
+                    "Best Before": p.bestBefore
+                };
+            });
+            const csv = Papa.unparse(exportRows);
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", `Catatan_Produksi_Banaho_Magetan_${new Date().toISOString().slice(0,10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast("Catatan produksi CSV berhasil diunduh!", "success");
+        }
+
         function exportCurrentDataToCSV() {
+            const prodSection = document.getElementById('tab-produksi');
+            if (prodSection && !prodSection.classList.contains('hidden')) {
+                exportProductionToCSV();
+                return;
+            }
             const csv = Papa.unparse(salesData);
             const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);

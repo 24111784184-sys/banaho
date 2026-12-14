@@ -5573,9 +5573,97 @@
         // =====================================================================
         // SINKRONISASI GOOGLE SHEETS CSV VIA PAPA PARSE
         // =====================================================================
+        function normalizeCsvHeader(header) {
+            return String(header || '')
+                .replace(/^\uFEFF/, '') // Hapus BOM UTF-8 jika ada
+                .toLowerCase()
+                .replace(/[\s\-_]+/g, '');
+        }
+
+        function normalizeCsvRow(rawRow) {
+            const norm = {};
+            if (!rawRow || typeof rawRow !== 'object') return norm;
+            Object.keys(rawRow).forEach(k => {
+                const nk = normalizeCsvHeader(k);
+                if (nk && (norm[nk] === undefined || norm[nk] === '')) {
+                    norm[nk] = rawRow[k];
+                }
+            });
+            return norm;
+        }
+
+        function getCsvText(normRow, candidateKeys, fallback = '') {
+            for (const key of candidateKeys) {
+                const val = normRow[key];
+                if (val !== undefined && val !== null && String(val).trim() !== '') {
+                    return String(val).trim();
+                }
+            }
+            return fallback;
+        }
+
+        function hasAnyCsvHeader(metaFields, expectedNormalizedKeys) {
+            if (!Array.isArray(metaFields) || metaFields.length === 0) return false;
+            const fieldSet = new Set(metaFields.map(f => normalizeCsvHeader(f)));
+            return expectedNormalizedKeys.some(k => fieldSet.has(k));
+        }
+
+        // Parsing angka aman terhadap simbol Rp/IDR serta pemisah ribuan (titik/koma)
+        function parseCsvNumber(rawVal) {
+            if (typeof rawVal === 'number') return isNaN(rawVal) ? 0 : rawVal;
+            if (rawVal === null || rawVal === undefined) return 0;
+
+            let s = String(rawVal).trim();
+            if (!s || s === '-') return 0;
+
+            const isNeg = s.startsWith('-');
+            s = s.replace(/[^0-9.,]/g, '');
+            if (!s) return 0;
+
+            const hasDot = s.includes('.');
+            const hasComma = s.includes(',');
+
+            if (hasDot && hasComma) {
+                // Pemisah terakhir adalah desimal, yang lain pemisah ribuan
+                if (s.lastIndexOf('.') > s.lastIndexOf(',')) {
+                    s = s.replace(/,/g, '');
+                } else {
+                    s = s.replace(/\./g, '').replace(/,/g, '.');
+                }
+            } else if (hasDot) {
+                const parts = s.split('.');
+                if (parts.length > 2) {
+                    // Banyak titik -> semua pemisah ribuan (mis. 1.250.000)
+                    s = s.replace(/\./g, '');
+                } else if (parts[0] !== '0' && parts[1] && parts[1].length === 3) {
+                    // Pola ribuan Indonesia (mis. 45.000, 1.500), bukan 0.325
+                    s = s.replace(/\./g, '');
+                }
+            } else if (hasComma) {
+                const parts = s.split(',');
+                if (parts.length > 2) {
+                    // Banyak koma -> semua pemisah ribuan (mis. 1,250,000)
+                    s = s.replace(/,/g, '');
+                } else if (parts[0] !== '0' && parts[1] && parts[1].length === 3) {
+                    // Pola ribuan US (mis. 45,000), bukan 0,325
+                    s = s.replace(/,/g, '');
+                } else {
+                    // Koma desimal Indonesia (mis. 2,5 atau 19,5)
+                    s = s.replace(/,/g, '.');
+                }
+            }
+
+            const num = parseFloat(s);
+            if (isNaN(num)) return 0;
+            return isNeg ? -num : num;
+        }
+
         function syncAllFromGoogleSheets() {
             const urlPenjualan = sheetConfig.penjualanCsvUrl?.trim();
-            if (!urlPenjualan) {
+            const urlProduksi = sheetConfig.produksiCsvUrl?.trim();
+            const urlPersediaan = sheetConfig.persediaanCsvUrl?.trim();
+
+            if (!urlPenjualan && !urlProduksi && !urlPersediaan) {
                 showToast("Menampilkan data pembukuan asli Banaho.", "info");
                 renderAll();
                 return;
@@ -5583,85 +5671,172 @@
 
             showToast("Menghubungkan ke Google Sheets CSV...", "info");
 
-            Papa.parse(urlPenjualan, {
-                download: true,
-                header: true,
-                skipEmptyLines: true,
-                complete: function(results) {
-                    if (results.data && results.data.length > 0) {
-                        const parsed = results.data.map(row => {
-                            const jml = parseFloat(String(row.Jumlah || row.jumlah || 0).replace(',', '.')) || 0;
-                            const hrg = parseFloat(String(row.HargaSatuan || row.Harga || 0).replace(/[^0-9.-]+/g, "")) || 0;
-                            const tot = parseFloat(String(row.Total || 0).replace(/[^0-9.-]+/g, "")) || (jml * hrg);
-                            return {
-                                tanggal: row.Tanggal || row.tanggal || "-",
-                                mitra: row.Mitra || row.Toko || row.Reseller || "Mitra",
-                                kategori: row.Kategori || (String(row.Satuan).toLowerCase() === 'kg' ? 'Reseller Kiloan' : 'Toko Oleh-oleh'),
-                                varian: row.Varian || "Campur",
-                                jumlah: jml,
-                                satuan: (row.Satuan || "pcs").toLowerCase(),
-                                hargaSatuan: hrg,
-                                total: tot,
-                                status: row.Status || "Lunas"
-                            };
-                        });
+            // 1. Penjualan CSV
+            if (urlPenjualan) {
+                Papa.parse(urlPenjualan, {
+                    download: true,
+                    header: true,
+                    skipEmptyLines: true,
+                    transformHeader: normalizeCsvHeader,
+                    complete: function(results) {
+                        const validHeader = hasAnyCsvHeader(results?.meta?.fields, ['tanggal', 'mitra', 'toko', 'reseller', 'jumlah', 'total']);
+                        if (!results || !results.data || results.data.length === 0 || !validHeader) {
+                            console.warn("CSV Penjualan kosong atau header tidak valid:", results?.meta?.fields, results?.errors);
+                            showToast("Peringatan: CSV Penjualan tidak valid atau kosong. Data lokal tetap dipertahankan.", "warning");
+                            renderAll();
+                            return;
+                        }
+
+                        const parsed = results.data
+                            .map((raw, idx) => {
+                                const row = normalizeCsvRow(raw);
+                                const tgl = getCsvText(row, ['tanggal', 'tgl'], '-');
+                                const mitra = getCsvText(row, ['mitra', 'toko', 'reseller', 'namamitra'], '');
+                                const jml = parseCsvNumber(row['jumlah'] ?? row['volume'] ?? row['qty']);
+                                const hrg = parseCsvNumber(row['hargasatuan'] ?? row['harga']);
+                                const totRaw = parseCsvNumber(row['total'] ?? row['totaltransaksi']);
+                                const tot = totRaw || (jml * hrg);
+                                const satuan = getCsvText(row, ['satuan'], 'pcs').toLowerCase();
+
+                                if (tgl === '-' && !mitra && jml === 0 && tot === 0) return null;
+
+                                return {
+                                    id: getCsvText(row, ['id']) || `TRX-CSV-${idx}-${tgl.replace(/[^0-9]/g, '') || '00'}`,
+                                    tanggal: tgl,
+                                    mitra: mitra || "Mitra",
+                                    kategori: getCsvText(row, ['kategori', 'saluran'], satuan === 'kg' ? 'Reseller Kiloan' : 'Toko Oleh-oleh'),
+                                    varian: getCsvText(row, ['varian', 'rasa'], 'Campur'),
+                                    jumlah: jml,
+                                    satuan: satuan,
+                                    hargaSatuan: hrg,
+                                    total: tot,
+                                    status: getCsvText(row, ['status', 'pembayaran', 'statuspembayaran'], 'Lunas'),
+                                    isOffline: false,
+                                    syncStatus: 'Tersinkron'
+                                };
+                            })
+                            .filter(Boolean);
+
+                        if (parsed.length === 0) {
+                            showToast("Peringatan: Tidak ada baris transaksi valid pada CSV Penjualan. Data lokal tetap dipertahankan.", "warning");
+                            renderAll();
+                            return;
+                        }
 
                         salesData = parsed;
                         updateSyncBadge(true);
                         showToast(`Berhasil memuat ${parsed.length} transaksi dari Google Sheets!`, "success");
                         renderAll();
-                    } else {
-                        showToast("Data CSV dari Google Sheets kosong.", "warning");
-                    }
-                },
-                error: function(err) {
-                    console.error("Gagal membaca Google Sheets CSV:", err);
-                    showToast("Gagal membaca CSV. Pastikan telah dipublikasikan sebagai CSV.", "error");
-                }
-            });
-
-            // Produksi CSV (jika diisi)
-            if (sheetConfig.produksiCsvUrl?.trim()) {
-                Papa.parse(sheetConfig.produksiCsvUrl.trim(), {
-                    download: true,
-                    header: true,
-                    skipEmptyLines: true,
-                    complete: function(res) {
-                        if (res.data && res.data.length > 0) {
-                            productionData = res.data.map(r => ({
-                                kodeBatch: r.KodeBatch || "-",
-                                tanggal: r.Tanggal || "-",
-                                pisangMentahSisir: parseFloat(r.PisangMentahSisir !== undefined ? r.PisangMentahSisir : r.PisangMentahKg) || 0,
-                                hasilKeripikKg: parseFloat(r.HasilKeripikKg) || 0,
-                                pouchGurih: parseInt(r.PouchGurih) || 0,
-                                pouchManis: parseInt(r.PouchManis) || 0,
-                                sisaCurahKg: parseFloat(r.SisaCurahKg) || 0,
-                                bestBefore: r.BestBefore || "-"
-                            }));
-                            renderProductionTable();
-                        }
+                    },
+                    error: function(err) {
+                        console.error("Gagal membaca Google Sheets CSV Penjualan:", err);
+                        showToast("Peringatan: Gagal membaca CSV Penjualan. Data lokal tidak ditimpa.", "warning");
+                        renderAll();
                     }
                 });
             }
 
-            // Persediaan CSV (jika diisi)
-            if (sheetConfig.persediaanCsvUrl?.trim()) {
-                Papa.parse(sheetConfig.persediaanCsvUrl.trim(), {
+            // 2. Produksi CSV (jika diisi)
+            if (urlProduksi) {
+                Papa.parse(urlProduksi, {
                     download: true,
                     header: true,
                     skipEmptyLines: true,
+                    transformHeader: normalizeCsvHeader,
                     complete: function(res) {
-                        if (res.data && res.data.length > 0) {
-                            inventoryData = res.data.map(r => ({
-                                kode: r.KodeItem || "-",
-                                nama: r.NamaItem || "-",
-                                kategori: r.Kategori || "Umum",
-                                stok: parseFloat(r.StokSaatIni) || 0,
-                                satuan: r.Satuan || "Unit",
-                                minStok: parseFloat(r.BatasMinimum) || 0
-                            }));
-                            renderInventoryCards();
+                        const validHeader = hasAnyCsvHeader(res?.meta?.fields, ['kodebatch', 'tanggal', 'pisangmentahsisir', 'pisangmentahkg', 'hasilkeripikkg']);
+                        if (!res || !res.data || res.data.length === 0 || !validHeader) {
+                            console.warn("CSV Produksi kosong atau header tidak valid:", res?.meta?.fields, res?.errors);
+                            showToast("Peringatan: CSV Produksi tidak valid atau kosong. Data produksi lokal tetap dipertahankan.", "warning");
+                            return;
                         }
+
+                        const parsedProd = res.data
+                            .map(raw => {
+                                const r = normalizeCsvRow(raw);
+                                const kodeBatch = getCsvText(r, ['kodebatch', 'batch'], '');
+                                const tgl = getCsvText(r, ['tanggal', 'tglpenggorengan', 'tgl'], '');
+                                const mentahSisir = parseCsvNumber(r['pisangmentahsisir'] ?? r['pisangmentah(sisir)'] ?? r['pisangmentahkg'] ?? r['pisangmentah']);
+                                const hasilKg = parseCsvNumber(r['hasilkeripikkg'] ?? r['hasiljadi'] ?? r['hasilkeripik']);
+
+                                if (!kodeBatch && !tgl && mentahSisir === 0 && hasilKg === 0) return null;
+
+                                return {
+                                    kodeBatch: kodeBatch || "-",
+                                    tanggal: tgl || "-",
+                                    pisangMentahSisir: mentahSisir,
+                                    hasilKeripikKg: hasilKg,
+                                    pouchGurih: Math.round(parseCsvNumber(r['pouchgurih'] ?? r['kemaspouchgurih(80g)'])),
+                                    pouchManis: Math.round(parseCsvNumber(r['pouchmanis'] ?? r['kemaspouchmanis(80g)'])),
+                                    sisaCurahKg: parseCsvNumber(r['sisacurahkg'] ?? r['alokasicurah(kg)'] ?? r['alokasicurah']),
+                                    bestBefore: getCsvText(r, ['bestbefore', 'kadaluwarsa'], '-')
+                                };
+                            })
+                            .filter(Boolean);
+
+                        if (parsedProd.length === 0) {
+                            showToast("Peringatan: Tidak ada data valid pada CSV Produksi. Data produksi lokal tetap dipertahankan.", "warning");
+                            return;
+                        }
+
+                        productionData = parsedProd;
+                        renderProductionTable();
+                        showToast(`Berhasil memuat ${parsedProd.length} batch produksi dari Google Sheets!`, "success");
+                    },
+                    error: function(err) {
+                        console.error("Gagal membaca Google Sheets CSV Produksi:", err);
+                        showToast("Peringatan: Gagal membaca CSV Produksi. Data produksi lokal tetap dipertahankan.", "warning");
+                    }
+                });
+            }
+
+            // 3. Persediaan CSV (jika diisi)
+            if (urlPersediaan) {
+                Papa.parse(urlPersediaan, {
+                    download: true,
+                    header: true,
+                    skipEmptyLines: true,
+                    transformHeader: normalizeCsvHeader,
+                    complete: function(res) {
+                        const validHeader = hasAnyCsvHeader(res?.meta?.fields, ['kodeitem', 'namaitem', 'stoksaatini', 'batasminimum']);
+                        if (!res || !res.data || res.data.length === 0 || !validHeader) {
+                            console.warn("CSV Persediaan kosong atau header tidak valid:", res?.meta?.fields, res?.errors);
+                            showToast("Peringatan: CSV Persediaan tidak valid atau kosong. Data persediaan lokal tetap dipertahankan.", "warning");
+                            return;
+                        }
+
+                        const parsedInv = res.data
+                            .map(raw => {
+                                const r = normalizeCsvRow(raw);
+                                const kode = getCsvText(r, ['kodeitem', 'kode'], '');
+                                const nama = getCsvText(r, ['namaitem', 'nama', 'namabarang'], '');
+                                const stok = parseCsvNumber(r['stoksaatini'] ?? r['stok']);
+
+                                if (!kode && !nama) return null;
+
+                                return {
+                                    kode: kode || "-",
+                                    nama: nama || "-",
+                                    kategori: getCsvText(r, ['kategori'], 'Umum'),
+                                    stok: stok,
+                                    satuan: getCsvText(r, ['satuan'], 'Unit'),
+                                    minStok: parseCsvNumber(r['batasminimum'] ?? r['minstok'] ?? r['minimumstok'])
+                                };
+                            })
+                            .filter(Boolean);
+
+                        if (parsedInv.length === 0) {
+                            showToast("Peringatan: Tidak ada data valid pada CSV Persediaan. Data persediaan lokal tetap dipertahankan.", "warning");
+                            return;
+                        }
+
+                        inventoryData = parsedInv;
+                        renderInventoryCards();
+                        showToast(`Berhasil memuat ${parsedInv.length} item persediaan dari Google Sheets!`, "success");
+                    },
+                    error: function(err) {
+                        console.error("Gagal membaca Google Sheets CSV Persediaan:", err);
+                        showToast("Peringatan: Gagal membaca CSV Persediaan. Data persediaan lokal tetap dipertahankan.", "warning");
                     }
                 });
             }

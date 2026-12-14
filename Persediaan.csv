@@ -1,0 +1,4 @@
+KodeItem,NamaItem,Kategori,StokSaatIni,Satuan,BatasMinimum,HargaBeli,ID
+PRD-01,Keripik Banaho Gurih (80g),Produk Jadi,145,Pcs,50,0,INV-INIT-PRD-01
+PRD-03,Keripik Curah Siap Timbang,Produk Jadi,14.5,Kg,10,0,INV-INIT-PRD-03
+BHN-01,Pisang Kepok Mentah Pilihan,Bahan Baku,95,Kg,50,6000,INV-INIT-BHN-01

@@ -5669,11 +5669,13 @@
                 return;
             }
 
+            const withCacheBuster = (url) => `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+
             showToast("Menghubungkan ke Google Sheets CSV...", "info");
 
             // 1. Penjualan CSV
             if (urlPenjualan) {
-                Papa.parse(urlPenjualan, {
+                Papa.parse(withCacheBuster(urlPenjualan), {
                     download: true,
                     header: true,
                     skipEmptyLines: true,
@@ -5693,9 +5695,12 @@
                                 const tgl = getCsvText(row, ['tanggal', 'tgl'], '-');
                                 const mitra = getCsvText(row, ['mitra', 'toko', 'reseller', 'namamitra'], '');
                                 const jml = parseCsvNumber(row['jumlah'] ?? row['volume'] ?? row['qty']);
-                                const hrg = parseCsvNumber(row['hargasatuan'] ?? row['harga']);
+                                let hrg = parseCsvNumber(row['hargasatuan'] ?? row['harga']);
                                 const totRaw = parseCsvNumber(row['total'] ?? row['totaltransaksi']);
                                 const tot = totRaw || (jml * hrg);
+                                if (hrg <= 0 && tot > 0 && jml > 0) {
+                                    hrg = Math.round(tot / jml);
+                                }
                                 const satuan = getCsvText(row, ['satuan'], 'pcs').toLowerCase();
 
                                 if (tgl === '-' && !mitra && jml === 0 && tot === 0) return null;
@@ -5723,7 +5728,9 @@
                             return;
                         }
 
-                        salesData = parsed;
+                        const csvMap = new Map(parsed.map(item => [item.id, item]));
+                        const localOnly = salesData.filter(item => !csvMap.has(item.id));
+                        salesData = [...parsed, ...localOnly];
                         updateSyncBadge(true);
                         showToast(`Berhasil memuat ${parsed.length} transaksi dari Google Sheets!`, "success");
                         renderAll();
@@ -5738,7 +5745,7 @@
 
             // 2. Produksi CSV (jika diisi)
             if (urlProduksi) {
-                Papa.parse(urlProduksi, {
+                Papa.parse(withCacheBuster(urlProduksi), {
                     download: true,
                     header: true,
                     skipEmptyLines: true,
@@ -5792,7 +5799,7 @@
 
             // 3. Persediaan CSV (jika diisi)
             if (urlPersediaan) {
-                Papa.parse(urlPersediaan, {
+                Papa.parse(withCacheBuster(urlPersediaan), {
                     download: true,
                     header: true,
                     skipEmptyLines: true,

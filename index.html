@@ -5728,9 +5728,27 @@
                             return;
                         }
 
-                        const csvMap = new Map(parsed.map(item => [item.id, item]));
-                        const localOnly = salesData.filter(item => !csvMap.has(item.id));
-                        salesData = [...parsed, ...localOnly];
+                        const csvMap = new Map();
+                        parsed.forEach(item => {
+                            if (item && item.id) {
+                                const normId = String(item.id).trim();
+                                if (normId) csvMap.set(normId, item);
+                            }
+                        });
+                        const localOnly = salesData.filter(item => {
+                            if (!item || !item.id) return false;
+                            const normId = String(item.id).trim();
+                            return normId !== '' && !csvMap.has(normId);
+                        });
+                        const seenIds = new Set();
+                        salesData = [...parsed, ...localOnly].filter(item => {
+                            if (!item || !item.id) return false;
+                            const normId = String(item.id).trim();
+                            if (!normId || seenIds.has(normId)) return false;
+                            seenIds.add(normId);
+                            return true;
+                        });
+                        localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
                         updateSyncBadge(true);
                         showToast(`Berhasil memuat ${parsed.length} transaksi dari Google Sheets!`, "success");
                         renderAll();

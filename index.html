@@ -449,12 +449,10 @@
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <select id="chart-period-filter" onchange="renderDashboard()" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
-                                    <option value="ALL">Semua Periode (2 Tahun: 2022 - 2023)</option>
-                                    <option value="2023">Tahun 2023 (12 Bulan)</option>
-                                    <option value="2022">Tahun 2022 (12 Bulan)</option>
+                                    <option value="ALL">Semua Periode</option>
                                 </select>
                                 <select id="chart-granularity" onchange="renderDashboard()" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
-                                    <option value="monthly">Agregasi: Per Bulan (24 Bln)</option>
+                                    <option value="monthly">Agregasi: Per Bulan</option>
                                     <option value="daily">Rincian: Harian</option>
                                 </select>
                             </div>
@@ -544,9 +542,7 @@
                             <option value="kg">Curah Kiloan (Kg)</option>
                         </select>
                         <select id="filter-sales-year" onchange="currentPage=1;filterSalesTable()" class="text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-700 focus:outline-none">
-                            <option value="ALL">Semua Tahun (2022-2023)</option>
-                            <option value="2023">Tahun 2023</option>
-                            <option value="2022">Tahun 2022</option>
+                            <option value="ALL">Semua Tahun</option>
                         </select>
                         <select id="filter-sales-flavor" onchange="currentPage=1;filterSalesTable()" class="text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-700 focus:outline-none">
                             <option value="ALL">Semua Varian Rasa</option>
@@ -5881,7 +5877,46 @@
         // =====================================================================
         // RENDER KOMPONEN DASHBOARD & GRAFIK
         // =====================================================================
+        function populateYearFilters() {
+            const currentYear = String(new Date().getFullYear());
+            const yearSet = new Set([currentYear]);
+            salesData.forEach(item => {
+                const yr = String(item.tanggal || '').slice(0, 4);
+                if (/^\d{4}$/.test(yr)) {
+                    yearSet.add(yr);
+                }
+            });
+            const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+            const minYear = years[years.length - 1];
+            const maxYear = years[0];
+            const rangeLabel = minYear === maxYear ? `${minYear}` : `${minYear}-${maxYear}`;
+            const rangeLabelSpaced = minYear === maxYear ? `${minYear}` : `${minYear} - ${maxYear}`;
+            const yearCount = years.length;
+
+            const chartPeriodSelect = document.getElementById('chart-period-filter');
+            if (chartPeriodSelect) {
+                const prevVal = chartPeriodSelect.dataset.initialized ? chartPeriodSelect.value : currentYear;
+                chartPeriodSelect.dataset.initialized = 'true';
+                const allLabel = yearCount > 1
+                    ? `Semua Periode (${yearCount} Tahun: ${rangeLabelSpaced})`
+                    : `Semua Periode (${rangeLabelSpaced})`;
+                chartPeriodSelect.innerHTML = `<option value="ALL">${allLabel}</option>` +
+                    years.map(y => `<option value="${y}">Tahun ${y} (12 Bulan)</option>`).join('');
+                chartPeriodSelect.value = (prevVal === 'ALL' || years.includes(prevVal)) ? prevVal : currentYear;
+            }
+
+            const salesYearSelect = document.getElementById('filter-sales-year');
+            if (salesYearSelect) {
+                const prevVal = salesYearSelect.dataset.initialized ? salesYearSelect.value : currentYear;
+                salesYearSelect.dataset.initialized = 'true';
+                salesYearSelect.innerHTML = `<option value="ALL">Semua Tahun (${rangeLabel})</option>` +
+                    years.map(y => `<option value="${y}">Tahun ${y}</option>`).join('');
+                salesYearSelect.value = (prevVal === 'ALL' || years.includes(prevVal)) ? prevVal : currentYear;
+            }
+        }
+
         function renderAll() {
+            populateYearFilters();
             renderDashboard();
             filterSalesTable();
             renderProductionTable();
@@ -6122,7 +6157,7 @@
                 const matchText = item.mitra.toLowerCase().includes(query) || item.kategori.toLowerCase().includes(query);
                 const matchUnit = unitFilter === 'ALL' || item.satuan === unitFilter;
                 const matchFlavor = flavorFilter === 'ALL' || item.varian.toLowerCase() === flavorFilter.toLowerCase();
-                const matchYear = yearFilter === 'ALL' || String(item.tanggal).startsWith(yearFilter);
+                const matchYear = query.trim() !== '' || yearFilter === 'ALL' || String(item.tanggal).startsWith(yearFilter);
                 return matchText && matchUnit && matchFlavor && matchYear;
             });
 

@@ -471,7 +471,7 @@
                         <div class="relative h-48 sm:h-52 w-full flex items-center justify-center">
                             <canvas id="channelMixChart"></canvas>
                         </div>
-                        <div class="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-center">
+                        <div class="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
                             <div class="p-2 rounded-xl bg-emerald-50/80">
                                 <p class="text-[11px] text-slate-500">Kemasan 80g</p>
                                 <p id="box-pct-pcs" class="font-bold text-xs text-emerald-800">0% Omzet</p>
@@ -479,6 +479,10 @@
                             <div class="p-2 rounded-xl bg-sky-50/80">
                                 <p class="text-[11px] text-slate-500">Curah Kiloan</p>
                                 <p id="box-pct-kg" class="font-bold text-xs text-sky-800">0% Omzet</p>
+                            </div>
+                            <div class="p-2 rounded-xl bg-amber-50/80">
+                                <p class="text-[11px] text-slate-500">Pembeli Langsung</p>
+                                <p id="box-pct-direct" class="font-bold text-xs text-amber-800">0% Omzet</p>
                             </div>
                         </div>
                     </div>
@@ -5942,6 +5946,9 @@
             let omzetPcs = 0;
             let totalKg = 0;
             let omzetKg = 0;
+            let omzetSaluranPcs = 0;
+            let omzetSaluranKg = 0;
+            let omzetDirect = 0;
             const mitraMap = {};
             const dateMap = {};
 
@@ -5955,8 +5962,16 @@
                     omzetKg += item.total;
                 }
 
+                if (item.kategori === 'Pembeli Langsung') {
+                    omzetDirect += item.total;
+                } else if (item.satuan === 'pcs') {
+                    omzetSaluranPcs += item.total;
+                } else {
+                    omzetSaluranKg += item.total;
+                }
+
                 // Agregasi per mitra
-                const mKey = item.mitra.trim();
+                const mKey = item.kategori === 'Pembeli Langsung' ? 'Pembeli Langsung' : item.mitra.trim();
                 if (!mitraMap[mKey]) {
                     mitraMap[mKey] = { nama: mKey, total: 0, transaksi: 0, kategori: item.kategori };
                 }
@@ -5969,6 +5984,7 @@
             });
 
             const sortedMitra = Object.values(mitraMap).sort((a, b) => b.total - a.total);
+            const mitraTetap = sortedMitra.filter(m => m.kategori !== 'Pembeli Langsung');
 
             // Update KPI text
             document.getElementById('kpi-total-omzet').textContent = formatRupiah(totalOmzet);
@@ -5977,15 +5993,17 @@
             document.getElementById('kpi-omzet-pcs').textContent = formatRupiah(omzetPcs);
             document.getElementById('kpi-total-kg').textContent = `${totalKg.toLocaleString('id-ID')} Kg`;
             document.getElementById('kpi-omzet-kg').textContent = formatRupiah(omzetKg);
-            document.getElementById('kpi-total-mitra').textContent = `${sortedMitra.length} Mitra`;
-            document.getElementById('kpi-top-mitra').textContent = sortedMitra.length > 0 ? `${sortedMitra[0].nama} (${formatRupiah(sortedMitra[0].total)})` : "-";
+            document.getElementById('kpi-total-mitra').textContent = `${mitraTetap.length} Mitra`;
+            document.getElementById('kpi-top-mitra').textContent = mitraTetap.length > 0 ? `${mitraTetap[0].nama} (${formatRupiah(mitraTetap[0].total)})` : "-";
 
             // Persentase Saluran
             const grandTotal = totalOmzet || 1;
-            const pctPcs = Math.round((omzetPcs / grandTotal) * 100);
-            const pctKg = Math.round((omzetKg / grandTotal) * 100);
+            const pctPcs = totalOmzet > 0 ? Math.round((omzetSaluranPcs / grandTotal) * 100) : 0;
+            const pctKg = totalOmzet > 0 ? Math.round((omzetSaluranKg / grandTotal) * 100) : 0;
+            const pctDirect = totalOmzet > 0 ? Math.max(0, 100 - pctPcs - pctKg) : 0;
             document.getElementById('box-pct-pcs').textContent = `${pctPcs}% Omzet`;
             document.getElementById('box-pct-kg').textContent = `${pctKg}% Omzet`;
+            document.getElementById('box-pct-direct').textContent = `${pctDirect}% Omzet`;
 
             // Render Top Resellers List
             const topContainer = document.getElementById('top-resellers-list');
@@ -6015,7 +6033,7 @@
             renderSmartInsights(omzetPcs, omzetKg, sortedMitra);
 
             // Render Charts
-            renderCharts(dateMap, omzetPcs, omzetKg);
+            renderCharts(dateMap, omzetSaluranPcs, omzetSaluranKg, omzetDirect);
         }
 
         function renderSmartInsights(omzetPcs, omzetKg, sortedMitra) {
@@ -6060,7 +6078,7 @@
             container.innerHTML = html;
         }
 
-        function renderCharts(dateMap, omzetPcs, omzetKg) {
+        function renderCharts(dateMap, omzetPcs, omzetKg, omzetDirect = 0) {
             const sortedDates = Object.keys(dateMap).sort();
             const values = sortedDates.map(d => dateMap[d]);
 
@@ -6117,10 +6135,10 @@
             mixChartInstance = new Chart(ctxMix, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Kemasan Pouch 80g (Toko)', 'Curah Kiloan (Reseller)'],
+                    labels: ['Kemasan Pouch 80g (Toko)', 'Curah Kiloan (Reseller)', 'Pembeli Langsung'],
                     datasets: [{
-                        data: [omzetPcs, omzetKg],
-                        backgroundColor: ['#10b981', '#0284c7'],
+                        data: [omzetPcs, omzetKg, omzetDirect],
+                        backgroundColor: ['#10b981', '#0284c7', '#f59e0b'],
                         borderWidth: 0,
                         hoverOffset: 6
                     }]

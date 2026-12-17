@@ -208,6 +208,39 @@ function doPost(e) {
     }
 
     var data = JSON.parse(e.postData.contents);
+
+    if (data.action === 'delete') {
+      var deleteId = data.id ? String(data.id).trim() : '';
+      if (!deleteId) {
+        return createJsonResponse_({
+          result: 'error',
+          message: 'ID tidak valid'
+        });
+      }
+      var ssDel = getTargetSpreadsheet_();
+      var sheetDel = ssDel.getSheetByName('Penjualan');
+      if (!sheetDel) {
+        return createJsonResponse_({
+          result: 'error',
+          message: 'Tab "Penjualan" tidak ditemukan di Spreadsheet.'
+        });
+      }
+      var lastRowDel = sheetDel.getLastRow();
+      if (lastRowDel >= 2) {
+        var idValues = sheetDel.getRange(2, 10, lastRowDel - 1, 1).getValues();
+        for (var i = 0; i < idValues.length; i++) {
+          if (String(idValues[i][0]).trim() === deleteId) {
+            sheetDel.deleteRow(i + 2);
+            return createJsonResponse_({ result: 'success' });
+          }
+        }
+      }
+      return createJsonResponse_({
+        result: 'error',
+        message: 'ID tidak ditemukan'
+      });
+    }
+
     var ss = getTargetSpreadsheet_();
     var type = (data.type ? String(data.type).toLowerCase() : 'penjualan');
 

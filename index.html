@@ -962,6 +962,27 @@
         </div>
     </div>
 
+    <!-- MODAL HAPUS TRANSAKSI PENJUALAN -->
+    <div id="delete-sale-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-display font-bold text-slate-900 text-base flex items-center gap-2">
+                    <i class="fa-solid fa-trash text-rose-600"></i> Hapus Transaksi Penjualan
+                </h3>
+                <button type="button" onclick="closeDeleteSaleModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-600 mb-3">Anda yakin ingin menghapus transaksi penjualan ini? Tindakan ini permanen dan tidak bisa dibatalkan.</p>
+            <div id="delete-sale-summary" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1 mb-4"></div>
+            <p id="delete-sale-error" class="hidden text-xs text-rose-600 font-semibold mb-3"></p>
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeDeleteSaleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Tidak, Batal</button>
+                <button type="button" id="btn-confirm-delete-sale" onclick="confirmDeleteSale()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm cursor-pointer">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ===================================================================== -->
     <!-- MODAL 2: TAMBAH CATATAN CEPAT (PENJUALAN / PRODUKSI / PERSEDIAAN)     -->
     <!-- ===================================================================== -->
@@ -5714,7 +5735,7 @@
                             return;
                         }
 
-                        const parsed = results.data
+                        const parsedRaw = results.data
                             .map((raw, idx) => {
                                 const row = normalizeCsvRow(raw);
                                 const tgl = getCsvText(row, ['tanggal', 'tgl'], '-');
@@ -5747,11 +5768,25 @@
                             })
                             .filter(Boolean);
 
-                        if (parsed.length === 0) {
+                        if (parsedRaw.length === 0) {
                             showToast("Peringatan: Tidak ada baris transaksi valid pada CSV Penjualan. Data lokal tetap dipertahankan.", "warning");
                             renderAll();
                             return;
                         }
+
+                        let deletedIds = [];
+                        try {
+                            deletedIds = JSON.parse(localStorage.getItem('banaho_deleted_ids') || '[]');
+                            if (!Array.isArray(deletedIds)) deletedIds = [];
+                        } catch (e) {
+                            deletedIds = [];
+                        }
+                        const deletedSet = new Set(deletedIds.map(x => String(x).trim()));
+                        const csvAllIds = new Set(parsedRaw.map(item => item && item.id ? String(item.id).trim() : '').filter(Boolean));
+                        const remainingDeletedIds = deletedIds.filter(id => csvAllIds.has(String(id).trim()));
+                        localStorage.setItem('banaho_deleted_ids', JSON.stringify(remainingDeletedIds));
+
+                        const parsed = parsedRaw.filter(item => !item || !item.id || !deletedSet.has(String(item.id).trim()));
 
                         const csvMap = new Map();
                         parsed.forEach(item => {
@@ -6221,6 +6256,8 @@
 
             pageData.forEach((item) => {
                 const globalIndex = salesData.indexOf(item);
+                const isOwnerAdmin = currentUser && (currentUser.role === 'owner' || currentUser.role === 'admin' || (currentUser.roleLabel && currentUser.roleLabel.toLowerCase().includes('owner')));
+                const hasTxId = Boolean(item.id && String(item.id).trim() !== '');
                 const varianBadge = item.varian === 'Gurih' 
                     ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Gurih</span>`
                     : item.varian === 'Manis'
@@ -6257,6 +6294,10 @@
                                 <button onclick="showInvoiceForSale(${globalIndex})" title="Cetak Surat Jalan / Nota" class="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 hover:text-amber-800 text-slate-600 text-xs transition cursor-pointer">
                                     <i class="fa-solid fa-receipt"></i>
                                 </button>
+                                ${isOwnerAdmin
+                                    ? `<button onclick="openDeleteSaleModal(${globalIndex})" ${!hasTxId ? 'disabled title="Transaksi tanpa ID tidak dapat dihapus"' : 'title="Hapus Transaksi"'} class="p-1.5 rounded-lg ${!hasTxId ? 'bg-slate-100 text-slate-300 cursor-not-allowed' : 'bg-rose-50 hover:bg-rose-100 text-rose-600 hover:text-rose-800 cursor-pointer'} text-xs transition"><i class="fa-solid fa-trash"></i></button>`
+                                    : ''
+                                }
                             </div>
                         </td>
                     </tr>
@@ -7298,6 +7339,102 @@
                 document.getElementById('input-script-url').value = sheetConfig.googleAppsScriptUrl || "";
             }
             showToast("Konfigurasi link dikembalikan ke Default.", "info");
+        }
+
+        let pendingDeleteSaleIndex = null;
+
+        function openDeleteSaleModal(globalIndex) {
+            if (!navigator.onLine) {
+                showToast("Hapus transaksi hanya bisa saat online", "warning");
+                return;
+            }
+            const item = salesData[globalIndex];
+            if (!item || !item.id || String(item.id).trim() === '') return;
+
+            pendingDeleteSaleIndex = globalIndex;
+            const summaryEl = document.getElementById('delete-sale-summary');
+            summaryEl.innerHTML = `
+                <div><span class="font-semibold">Tanggal:</span> ${item.tanggal}</div>
+                <div><span class="font-semibold">Mitra:</span> ${item.mitra}</div>
+                <div><span class="font-semibold">Varian:</span> ${item.varian} (${item.jumlah} ${item.satuan})</div>
+                <div><span class="font-semibold">Total:</span> ${formatRupiah(item.total)}</div>
+            `;
+            const errEl = document.getElementById('delete-sale-error');
+            errEl.textContent = '';
+            errEl.classList.add('hidden');
+            document.getElementById('delete-sale-modal').classList.remove('hidden');
+            document.getElementById('delete-sale-modal').classList.add('flex');
+        }
+
+        function closeDeleteSaleModal() {
+            pendingDeleteSaleIndex = null;
+            document.getElementById('delete-sale-modal').classList.add('hidden');
+            document.getElementById('delete-sale-modal').classList.remove('flex');
+        }
+
+        async function confirmDeleteSale() {
+            if (!navigator.onLine) {
+                showToast("Hapus transaksi hanya bisa saat online", "warning");
+                return;
+            }
+            if (pendingDeleteSaleIndex === null) return;
+            const item = salesData[pendingDeleteSaleIndex];
+            if (!item || !item.id) return;
+
+            const errEl = document.getElementById('delete-sale-error');
+            errEl.classList.add('hidden');
+
+            const scriptUrl = (sheetConfig.googleAppsScriptUrl || '').trim();
+            if (!scriptUrl) {
+                errEl.textContent = 'URL Apps Script belum dikonfigurasi.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            const btn = document.getElementById('btn-confirm-delete-sale');
+            btn.disabled = true;
+            btn.textContent = 'Menghapus...';
+
+            try {
+                const resp = await fetch(scriptUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'delete',
+                        id: String(item.id).trim()
+                    })
+                });
+                const resJson = await resp.json();
+                if (resJson && resJson.result === 'success') {
+                    let deletedIds = [];
+                    try {
+                        deletedIds = JSON.parse(localStorage.getItem('banaho_deleted_ids') || '[]');
+                        if (!Array.isArray(deletedIds)) deletedIds = [];
+                    } catch (e) {
+                        deletedIds = [];
+                    }
+                    const delIdStr = String(item.id).trim();
+                    if (!deletedIds.includes(delIdStr)) {
+                        deletedIds.push(delIdStr);
+                        localStorage.setItem('banaho_deleted_ids', JSON.stringify(deletedIds));
+                    }
+
+                    salesData.splice(pendingDeleteSaleIndex, 1);
+                    localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
+                    closeDeleteSaleModal();
+                    showToast("Transaksi dihapus", "success");
+                    renderAll();
+                } else {
+                    errEl.textContent = (resJson && resJson.message) ? resJson.message : 'Gagal menghapus transaksi.';
+                    errEl.classList.remove('hidden');
+                }
+            } catch (err) {
+                errEl.textContent = 'Gagal terhubung ke server Apps Script.';
+                errEl.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Ya, Hapus';
+            }
         }
 
         // Modal Tambah Cepat Universal

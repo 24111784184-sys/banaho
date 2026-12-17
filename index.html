@@ -5565,7 +5565,7 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.setAttribute("href", url);
-            link.setAttribute("download", `Antrean_Offline_Banaho_${new Date().toISOString().slice(0,10)}.csv`);
+            link.setAttribute("download", `Antrean_Offline_Banaho_${getTodayWIB()}.csv`);
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
@@ -5637,7 +5637,10 @@
             }
 
             // Set default date picker hari ini
-            const today = new Date().toISOString().split('T')[0];
+            function getTodayWIB() {
+                return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+            }
+            const today = getTodayWIB();
             const dateInput = document.getElementById('add-tanggal');
             if (dateInput) dateInput.value = today;
 
@@ -6051,8 +6054,10 @@
             filtered.forEach(item => {
                 totalOmzet += item.total;
                 if (item.satuan === 'pcs') {
-                    totalPcs += item.jumlah;
-                    omzetPcs += item.total;
+                    if (item.kategori !== 'Pembeli Langsung') {
+                        totalPcs += item.jumlah;
+                        omzetPcs += item.total;
+                    }
                 } else {
                     totalKg += item.jumlah;
                     omzetKg += item.total;
@@ -7572,8 +7577,8 @@
             if (type === 'produksi') {
                 title.textContent = "Tambah Batch Produksi Baru";
                 fProduksi.classList.remove('hidden');
-                document.getElementById('prod-tanggal').value = new Date().toISOString().split('T')[0];
-                document.getElementById('prod-batch').value = `BNH-${new Date().toISOString().slice(2,10).replace(/-/g,'')}`;
+                document.getElementById('prod-tanggal').value = getTodayWIB();
+                document.getElementById('prod-batch').value = `BNH-${getTodayWIB().slice(2).replace(/-/g,'')}`;
             } else if (type === 'persediaan') {
                 title.textContent = "Tambah Item Stok Baru";
                 fPersediaan.classList.remove('hidden');
@@ -7703,7 +7708,7 @@
             // Hitung Best Before (+6 bulan)
             const d = new Date(tgl);
             d.setMonth(d.getMonth() + 6);
-            const bb = d.toISOString().split('T')[0];
+            const bb = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 
             const newBatch = {
                 kodeBatch: document.getElementById('prod-batch').value.trim(),
@@ -7766,7 +7771,7 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.setAttribute("href", url);
-            link.setAttribute("download", `Catatan_Produksi_Banaho_Magetan_${new Date().toISOString().slice(0,10)}.csv`);
+            link.setAttribute("download", `Catatan_Produksi_Banaho_Magetan_${getTodayWIB()}.csv`);
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
@@ -7784,7 +7789,7 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.setAttribute("href", url);
-            link.setAttribute("download", `Rekap_Penjualan_Banaho_Magetan_${new Date().toISOString().slice(0,10)}.csv`);
+            link.setAttribute("download", `Rekap_Penjualan_Banaho_Magetan_${getTodayWIB()}.csv`);
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);

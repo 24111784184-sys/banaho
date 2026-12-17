@@ -486,7 +486,7 @@
                                 <p class="text-xs text-slate-500">Omzet per tanggal transaksi penjualan keripik Banaho</p>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <select id="chart-period-filter" onchange="renderDashboard()" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                                <select id="chart-period-filter" onchange="handleYearFilterChange(this, renderDashboard)" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
                                     <option value="ALL">Semua Periode</option>
                                 </select>
                                 <select id="chart-granularity" onchange="renderDashboard()" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
@@ -583,7 +583,7 @@
                             <option value="pcs">Pouch 80g (Pcs)</option>
                             <option value="kg">Curah Kiloan (Kg)</option>
                         </select>
-                        <select id="filter-sales-year" onchange="currentPage=1;filterSalesTable()" class="text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-700 focus:outline-none">
+                        <select id="filter-sales-year" onchange="handleYearFilterChange(this, () => { currentPage = 1; filterSalesTable(); })" class="text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-700 focus:outline-none">
                             <option value="ALL">Semua Tahun</option>
                         </select>
                         <select id="filter-sales-flavor" onchange="currentPage=1;filterSalesTable()" class="text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-slate-700 focus:outline-none">
@@ -680,6 +680,9 @@
                             <p class="text-xs text-slate-500">Stempel Kode Produksi dan Best Before di bagian belakang kemasan</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                            <select id="filter-prod-year" onchange="handleYearFilterChange(this, renderProductionTable)" class="text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                                <option value="ALL">Semua Tahun</option>
+                            </select>
                             <button onclick="exportProductionToCSV()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-2 cursor-pointer">
                                 <i class="fa-solid fa-download text-slate-500"></i> Unduh CSV
                             </button>
@@ -6000,16 +6003,62 @@
         // =====================================================================
         // RENDER KOMPONEN DASHBOARD & GRAFIK
         // =====================================================================
-        function populateYearFilters() {
+        function getAvailableYears() {
             const currentYear = String(new Date().getFullYear());
             const yearSet = new Set([currentYear]);
+            for (let y = 2022; y <= 2030; y++) {
+                yearSet.add(String(y));
+            }
+            try {
+                const customYears = JSON.parse(localStorage.getItem('banaho_custom_years') || '[]');
+                if (Array.isArray(customYears)) {
+                    customYears.forEach(yr => {
+                        if (/^\d{4}$/.test(String(yr))) yearSet.add(String(yr));
+                    });
+                }
+            } catch (e) {}
             salesData.forEach(item => {
                 const yr = String(item.tanggal || '').slice(0, 4);
-                if (/^\d{4}$/.test(yr)) {
-                    yearSet.add(yr);
-                }
+                if (/^\d{4}$/.test(yr)) yearSet.add(yr);
             });
-            const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+            productionData.forEach(p => {
+                const yr = String(p.tanggal || '').slice(0, 4);
+                if (/^\d{4}$/.test(yr)) yearSet.add(yr);
+            });
+            return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+        }
+
+        function handleYearFilterChange(selectEl, callback) {
+            if (selectEl.value === '__ADD_YEAR__') {
+                const input = prompt('Masukkan tahun periode baru (4 digit, contoh: 2031):');
+                const trimmed = input ? input.trim() : '';
+                if (/^\d{4}$/.test(trimmed)) {
+                    let customYears = [];
+                    try {
+                        customYears = JSON.parse(localStorage.getItem('banaho_custom_years') || '[]');
+                        if (!Array.isArray(customYears)) customYears = [];
+                    } catch (e) { customYears = []; }
+                    if (!customYears.includes(trimmed)) {
+                        customYears.push(trimmed);
+                        localStorage.setItem('banaho_custom_years', JSON.stringify(customYears));
+                    }
+                    populateYearFilters();
+                    selectEl.value = trimmed;
+                    showToast(`Tahun ${trimmed} ditambahkan ke filter periode.`, 'success');
+                } else {
+                    if (input !== null) {
+                        showToast('Format tahun tidak valid. Masukkan 4 digit angka (contoh: 2031).', 'warning');
+                    }
+                    selectEl.value = selectEl.dataset.lastVal || 'ALL';
+                }
+            }
+            selectEl.dataset.lastVal = selectEl.value;
+            if (typeof callback === 'function') callback();
+        }
+
+        function populateYearFilters() {
+            const currentYear = String(new Date().getFullYear());
+            const years = getAvailableYears();
             const minYear = years[years.length - 1];
             const maxYear = years[0];
             const rangeLabel = minYear === maxYear ? `${minYear}` : `${minYear}-${maxYear}`;
@@ -6024,8 +6073,10 @@
                     ? `Semua Periode (${yearCount} Tahun: ${rangeLabelSpaced})`
                     : `Semua Periode (${rangeLabelSpaced})`;
                 chartPeriodSelect.innerHTML = `<option value="ALL">${allLabel}</option>` +
-                    years.map(y => `<option value="${y}">Tahun ${y} (12 Bulan)</option>`).join('');
+                    years.map(y => `<option value="${y}">Tahun ${y} (12 Bulan)</option>`).join('') +
+                    `<option value="__ADD_YEAR__">+ Tambah Tahun Manual...</option>`;
                 chartPeriodSelect.value = (prevVal === 'ALL' || years.includes(prevVal)) ? prevVal : currentYear;
+                chartPeriodSelect.dataset.lastVal = chartPeriodSelect.value;
             }
 
             const salesYearSelect = document.getElementById('filter-sales-year');
@@ -6033,8 +6084,21 @@
                 const prevVal = salesYearSelect.dataset.initialized ? salesYearSelect.value : currentYear;
                 salesYearSelect.dataset.initialized = 'true';
                 salesYearSelect.innerHTML = `<option value="ALL">Semua Tahun (${rangeLabel})</option>` +
-                    years.map(y => `<option value="${y}">Tahun ${y}</option>`).join('');
+                    years.map(y => `<option value="${y}">Tahun ${y}</option>`).join('') +
+                    `<option value="__ADD_YEAR__">+ Tambah Tahun Manual...</option>`;
                 salesYearSelect.value = (prevVal === 'ALL' || years.includes(prevVal)) ? prevVal : currentYear;
+                salesYearSelect.dataset.lastVal = salesYearSelect.value;
+            }
+
+            const prodYearSelect = document.getElementById('filter-prod-year');
+            if (prodYearSelect) {
+                const prevVal = prodYearSelect.dataset.initialized ? prodYearSelect.value : 'ALL';
+                prodYearSelect.dataset.initialized = 'true';
+                prodYearSelect.innerHTML = `<option value="ALL">Semua Tahun (${rangeLabel})</option>` +
+                    years.map(y => `<option value="${y}">Tahun ${y}</option>`).join('') +
+                    `<option value="__ADD_YEAR__">+ Tambah Tahun Manual...</option>`;
+                prodYearSelect.value = (prevVal === 'ALL' || years.includes(prevVal)) ? prevVal : 'ALL';
+                prodYearSelect.dataset.lastVal = prodYearSelect.value;
             }
         }
 
@@ -6401,12 +6465,16 @@
             const tbody = document.getElementById('production-table-body');
             tbody.innerHTML = '';
 
-            if (productionData.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">Belum ada catatan batch produksi. Klik tombol '+ Tambah Batch Produksi' di atas untuk mencatat.</td></tr>`;
+            const prodYearFilter = document.getElementById('filter-prod-year')?.value || 'ALL';
+            const filteredProd = productionData.filter(p => prodYearFilter === 'ALL' || String(p.tanggal || '').startsWith(prodYearFilter));
+
+            if (filteredProd.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">Belum ada data produksi untuk ${prodYearFilter === 'ALL' ? 'periode ini' : 'tahun ' + prodYearFilter}.</td></tr>`;
                 return;
             }
 
-            productionData.forEach((p, index) => {
+            filteredProd.forEach((p) => {
+                const index = productionData.indexOf(p);
                 const pisangSisir = p.pisangMentahSisir !== undefined ? p.pisangMentahSisir : (p.pisangMentahKg || 0);
                 const rasioKgPerSisir = pisangSisir > 0 ? (Math.round((p.hasilKeripikKg / pisangSisir) * 100) / 100).toFixed(2) : '0.00';
                 tbody.innerHTML += `

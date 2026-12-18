@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#d97706">
+    <link rel="manifest" href="manifest.webmanifest">
     <title>SIM Banaho - Sistem Informasi Manajemen Keripik Pisang Magetan</title>
     
     <!-- Tailwind CSS (CDN - Standalone untuk GitHub Pages) -->
@@ -5222,11 +5224,22 @@
             handleNetworkChange(navigator.onLine);
             updateOfflineQueueUI();
 
-            // PWA Service Worker Registration
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.register('./sw.js').catch(err => {
-                    console.warn('Service worker registration note:', err);
-                });
+            // Pantau kegagalan/keberhasilan fetch agar badge koneksi akurat
+            if (typeof window.fetch === 'function' && !window.__banahoFetchWrapped) {
+                window.__banahoFetchWrapped = true;
+                const originalFetch = window.fetch.bind(window);
+                window.fetch = async (...args) => {
+                    try {
+                        const response = await originalFetch(...args);
+                        if (navigator.onLine) {
+                            handleNetworkChange(true);
+                        }
+                        return response;
+                    } catch (err) {
+                        handleNetworkChange(false);
+                        throw err;
+                    }
+                };
             }
 
             // Saat halaman pertama kali dimuat, jika online & ada antrean, langsung kirim otomatis
@@ -5235,6 +5248,26 @@
                     processOfflineQueueAuto(false);
                 }, 1200);
             }
+
+            // Pemicu auto-sync tambahan: berkala 20 detik, visibilitychange, dan focus
+            setInterval(() => {
+                console.log(`[AutoSync] cek antrean: ${offlineQueue.length} item, online: ${navigator.onLine}, isSyncing: ${isSyncing}`);
+                if (offlineQueue.length > 0 && navigator.onLine && !isSyncing) {
+                    processOfflineQueueAuto(false);
+                }
+            }, 20000);
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && offlineQueue.length > 0 && navigator.onLine && !isSyncing) {
+                    processOfflineQueueAuto(false);
+                }
+            });
+
+            window.addEventListener('focus', () => {
+                if (offlineQueue.length > 0 && navigator.onLine && !isSyncing) {
+                    processOfflineQueueAuto(false);
+                }
+            });
         }
 
         function triggerAutoSyncOnOnline() {
@@ -5275,7 +5308,7 @@
                 if (statusPill) {
                     statusPill.className = "flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold bg-rose-50 text-rose-800 border-rose-200 shadow-2xs transition-all";
                     statusDot.className = "w-2 h-2 rounded-full bg-rose-500";
-                    statusLabel.textContent = "Offline Mode";
+                    statusLabel.textContent = "Offline";
                 }
                 if (sidebarNet) {
                     sidebarNet.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> Offline`;
@@ -5379,9 +5412,12 @@
         }
 
         // Pemicu manual dari tombol "Sinkronkan Sekarang"
+        let hasShownAutoSyncError = false;
+
         function triggerManualSync() {
             if (isSyncing) return;
             syncRetryCount = 0;
+            hasShownAutoSyncError = false;
             processOfflineQueueAuto(true, true);
         }
 
@@ -5440,12 +5476,21 @@
                             ...item.data
                         };
 
-                        await fetch(scriptUrl, {
+                        const resp = await fetch(scriptUrl, {
                             method: 'POST',
-                            mode: 'no-cors',
-                            headers: { 'Content-Type': 'application/json' },
+                            mode: 'cors',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                             body: JSON.stringify(payload)
                         });
+
+                        if (!resp.ok) {
+                            throw new Error(`HTTP ${resp.status}`);
+                        }
+
+                        const resJson = await resp.json();
+                        if (!resJson || resJson.result !== 'success') {
+                            throw new Error(resJson?.message || 'Server tidak mengembalikan konfirmasi sukses');
+                        }
 
                         // Beri jeda kecil agar request Google Apps Script stabil berurutan
                         await new Promise(res => setTimeout(res, 250));
@@ -5482,6 +5527,7 @@
                 // Jika seluruh antrean selesai
                 if (offlineQueue.length === 0) {
                     syncRetryCount = 0;
+                    hasShownAutoSyncError = false;
                     showToast("Data berhasil disinkronkan ke Google Sheet!", "success");
                     closeSyncQueueModal();
                 } else {
@@ -5492,7 +5538,10 @@
             } catch (err) {
                 console.error("Auto-sync error:", err);
                 const remaining = offlineQueue.length;
-                showToast(`Gagal menyinkronkan data: ${err.message || 'Koneksi bermasalah'}. Data tetap aman di antrean (${remaining} data tersisa).`, "error");
+                if (isUserManual || !hasShownAutoSyncError) {
+                    showToast(`Gagal menyinkronkan data: ${err.message || 'Koneksi bermasalah'}. Data tetap aman di antrean (${remaining} data tersisa).`, "error");
+                    hasShownAutoSyncError = true;
+                }
                 scheduleSyncRetry();
             } finally {
                 isSyncing = false;
@@ -5609,6 +5658,8 @@
         window.onload = function() {
             // Cek status autentifikasi user terlebih dahulu
             checkAuthSession();
+            // Inisialisasi sistem antrean offline & pemicu auto-sync
+            initOfflineSystem();
             // Cek localStorage browser
             const savedConfig = localStorage.getItem('banaho_sheet_config');
             if (savedConfig) {
@@ -5766,6 +5817,33 @@
             return isNeg ? -num : num;
         }
 
+        function saveCsvCache(key, data) {
+            try {
+                localStorage.setItem(key, JSON.stringify(data));
+                const waktu = new Date().toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+                localStorage.setItem('banaho_cache_waktu', waktu);
+            } catch (e) {
+                console.warn('Gagal menyimpan cache CSV:', e);
+            }
+        }
+
+        function loadCsvCache(key) {
+            try {
+                const raw = localStorage.getItem(key);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return Array.isArray(parsed) ? parsed : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
         function syncAllFromGoogleSheets() {
             const urlPenjualan = sheetConfig.penjualanCsvUrl?.trim();
             const urlProduksi = sheetConfig.produksiCsvUrl?.trim();
@@ -5871,13 +5949,41 @@
                             return true;
                         });
                         localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
+                        saveCsvCache('banaho_cache_penjualan', parsed);
                         updateSyncBadge(true);
                         showToast(`Berhasil memuat ${parsed.length} transaksi dari Google Sheets!`, "success");
                         renderAll();
                     },
                     error: function(err) {
+                        handleNetworkChange(false);
                         console.error("Gagal membaca Google Sheets CSV Penjualan:", err);
-                        showToast("Peringatan: Gagal membaca CSV Penjualan. Data lokal tidak ditimpa.", "warning");
+                        const cachedSales = loadCsvCache('banaho_cache_penjualan');
+                        if (cachedSales && cachedSales.length > 0) {
+                            const cacheMap = new Map();
+                            cachedSales.forEach(item => {
+                                if (item && item.id) {
+                                    const normId = String(item.id).trim();
+                                    if (normId) cacheMap.set(normId, item);
+                                }
+                            });
+                            const localOnly = salesData.filter(item => {
+                                if (!item || !item.id) return false;
+                                const normId = String(item.id).trim();
+                                return normId !== '' && !cacheMap.has(normId);
+                            });
+                            const seenIds = new Set();
+                            salesData = [...localOnly, ...cachedSales].filter(item => {
+                                if (!item || !item.id) return false;
+                                const normId = String(item.id).trim();
+                                if (!normId || seenIds.has(normId)) return false;
+                                seenIds.add(normId);
+                                return true;
+                            });
+                            const waktu = localStorage.getItem('banaho_cache_waktu') || '-';
+                            showToast(`Mode offline: menampilkan data terakhir (${waktu})`, "info");
+                        } else {
+                            showToast("Peringatan: Gagal membaca CSV Penjualan. Data lokal tidak ditimpa.", "warning");
+                        }
                         renderAll();
                     }
                 });
@@ -5927,12 +6033,24 @@
                         }
 
                         productionData = parsedProd;
+                        saveCsvCache('banaho_cache_produksi', parsedProd);
                         renderProductionTable();
                         showToast(`Berhasil memuat ${parsedProd.length} batch produksi dari Google Sheets!`, "success");
                     },
                     error: function(err) {
+                        handleNetworkChange(false);
                         console.error("Gagal membaca Google Sheets CSV Produksi:", err);
-                        showToast("Peringatan: Gagal membaca CSV Produksi. Data produksi lokal tetap dipertahankan.", "warning");
+                        const cachedProd = loadCsvCache('banaho_cache_produksi');
+                        if (cachedProd && cachedProd.length > 0) {
+                            productionData = cachedProd;
+                            renderProductionTable();
+                            if (!urlPenjualan) {
+                                const waktu = localStorage.getItem('banaho_cache_waktu') || '-';
+                                showToast(`Mode offline: menampilkan data terakhir (${waktu})`, "info");
+                            }
+                        } else {
+                            showToast("Peringatan: Gagal membaca CSV Produksi. Data produksi lokal tetap dipertahankan.", "warning");
+                        }
                     }
                 });
             }
@@ -5978,12 +6096,24 @@
                         }
 
                         inventoryData = parsedInv;
+                        saveCsvCache('banaho_cache_persediaan', parsedInv);
                         renderInventoryCards();
                         showToast(`Berhasil memuat ${parsedInv.length} item persediaan dari Google Sheets!`, "success");
                     },
                     error: function(err) {
+                        handleNetworkChange(false);
                         console.error("Gagal membaca Google Sheets CSV Persediaan:", err);
-                        showToast("Peringatan: Gagal membaca CSV Persediaan. Data persediaan lokal tetap dipertahankan.", "warning");
+                        const cachedInv = loadCsvCache('banaho_cache_persediaan');
+                        if (cachedInv && cachedInv.length > 0) {
+                            inventoryData = cachedInv;
+                            renderInventoryCards();
+                            if (!urlPenjualan && !urlProduksi) {
+                                const waktu = localStorage.getItem('banaho_cache_waktu') || '-';
+                                showToast(`Mode offline: menampilkan data terakhir (${waktu})`, "info");
+                            }
+                        } else {
+                            showToast("Peringatan: Gagal membaca CSV Persediaan. Data persediaan lokal tetap dipertahankan.", "warning");
+                        }
                     }
                 });
             }
@@ -7330,7 +7460,10 @@
                     mode: 'no-cors',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(item)
-                }).catch(err => console.warn("Sync background note:", err));
+                }).catch(err => {
+                    handleNetworkChange(false);
+                    console.warn("Sync background note:", err);
+                });
             }
 
             localStorage.setItem('banaho_local_sales', JSON.stringify(salesData));
@@ -7641,6 +7774,7 @@
                     errEl.classList.remove('hidden');
                 }
             } catch (err) {
+                handleNetworkChange(false);
                 errEl.textContent = 'Gagal terhubung ke server Apps Script.';
                 errEl.classList.remove('hidden');
             } finally {
@@ -7758,6 +7892,7 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify(newEntry)
                     }).catch(err => {
+                        handleNetworkChange(false);
                         console.warn("Background sync warning, saving to offline queue:", err);
                         // Jika gagal fetch, simpan ke antrean
                         newEntry.isOffline = true;
@@ -8088,5 +8223,14 @@
             </div>
         </div>
     </div>
+    <script>
+      if ('serviceWorker' in navigator) {
+        const daftarSW = () => navigator.serviceWorker.register('./sw.js')
+          .then(r => console.log('[SW] terdaftar:', r.scope))
+          .catch(e => console.error('[SW] gagal daftar:', e));
+        if (document.readyState === 'complete') daftarSW();
+        else window.addEventListener('load', daftarSW);
+      }
+    </script>
 </body>
 </html>
